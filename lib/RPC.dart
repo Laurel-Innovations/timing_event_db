@@ -20,6 +20,26 @@ import 'package:flutter/material.dart';
 import 'package:mutex/mutex.dart';
 import 'package:sqflite/sqflite.dart';
 
+/// Log-safe copy of an RPC request or response: every field is kept, but the
+/// value of any credential field (password, token, jwt, session, secret,
+/// credential) is replaced with "<hidden>". Release print() goes to the
+/// device log, so bodies stay readable for debugging without the secrets.
+final RegExp _secretKey =
+    RegExp(r'password|token|jwt|session|secret|credential', caseSensitive: false);
+
+Object? redactForLog(Object? value) {
+  if (value is Map) {
+    return value.map((k, v) => MapEntry(
+        k,
+        _secretKey.hasMatch(k.toString()) && v != null && v != ''
+            ? '<hidden>'
+            : redactForLog(v)));
+  }
+  if (value is List) return value.map(redactForLog).toList();
+  return value;
+}
+
+
 class NotLoggedInException implements Exception {
   String errMsg() => "Not Logged In";
 }
@@ -153,7 +173,8 @@ class RPC {
     final String url = '$server$path';
     String key = "$url";
     key = "${MyUserProvider.instance?.user?.id}/$key/${jsonEncode(args)}";
-    print("OFFLINE KEY: $key");
+    // The key embeds the args, so log a masked copy (the key itself is unchanged).
+    print("OFFLINE KEY: ${MyUserProvider.instance?.user?.id}/$url/${jsonEncode(redactForLog(args))}");
     return key;
   }
 
@@ -207,7 +228,7 @@ class RPC {
           'context': context ?? {},
         };
 
-        print(" body:" + body.toString());
+        print(" body:" + redactForLog(body).toString());
 
 
         /*    var connectivityResult = await (Connectivity().checkConnectivity());
@@ -242,7 +263,7 @@ class RPC {
         if(session == null) {
           SharedPreferences prefs = await SharedPreferences.getInstance();
           session = prefs.getString("SESSION");
-          print("SESSION=${session}");
+          print("SESSION ${session == null ? 'none' : 'loaded'}");
         }
         var response;
         // Android can briefly suspend an app's network/DNS access around
@@ -293,7 +314,7 @@ class RPC {
             await Future.delayed(Duration(seconds: attempt));
           }
         }
-        print(" body: ${response.data}");
+        print(" body: ${redactForLog(response.data)}");
         if (response.statusCode == 200) {
           // If the server did return a 200 OK response, then parse the JSON.
           final result = response.data;
@@ -302,7 +323,7 @@ class RPC {
               session = result["session"];
               SharedPreferences prefs = await SharedPreferences.getInstance();
               prefs.setString("SESSION", session!);
-              print("Set SESSION=${session}");
+              print("Set SESSION (new value)");
             }
           }
           if (result["status"] == "ERROR") {
@@ -311,7 +332,7 @@ class RPC {
                 SharedPreferences prefs = await SharedPreferences.getInstance();
                 String email = prefs.getString("email") ?? "";
                 String password = prefs.getString("password") ?? "";
-                print("email=${email} password=${password}");
+                print("email=${email} password=${password.isEmpty ? 'none' : 'saved'}");
                 if (email.isNotEmpty && password.isNotEmpty) {
                   bool failed = true;
                   try {
@@ -345,7 +366,7 @@ class RPC {
             if(cache) {
               SharedPreferences prefs = await SharedPreferences.getInstance();
               prefs.setString(key, jsonEncode(result["result"] ?? {}));
-              print("OFFILE KEY: $key");
+              print("OFFILE KEY: ${MyUserProvider.instance?.user?.id}/$server/rest/$mod/$view/$func/${jsonEncode(redactForLog(args))}");
             }
             return result["result"] ?? {};
           } else {
