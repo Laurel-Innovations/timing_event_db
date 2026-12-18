@@ -116,7 +116,7 @@ class MyUserProvider with ChangeNotifier {
     if(prefs.containsKey("lastUser")) {
       String? user = prefs.getString("lastUser");
       if(user != null) {
-        print("Found lastUser. Restoring $user");
+        print("Found lastUser. Restoring ${redactForLog(jsonDecode(user))}");
         userFromJson(jsonDecode(user));
       }
     }
@@ -197,7 +197,7 @@ class MyUserProvider with ChangeNotifier {
   }
 
   void userFromJson(Map user) {
-    print("user: $user");
+    print("user: ${redactForLog(user)}");
     Map<String, dynamic> m = {};
     user.forEach((k,v) {
       m[k.toString()] = v;
